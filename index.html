@@ -11,7 +11,8 @@
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:#03050b;overflow:hidden}
   body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
-  #scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  body.dragging #scene{cursor:grabbing}
 
   .vignette{position:fixed;inset:0;pointer-events:none;
     background:radial-gradient(ellipse 74% 64% at 50% 46%,rgba(0,0,0,0) 32%,rgba(0,0,0,.6) 100%),
@@ -34,7 +35,6 @@
     font:500 clamp(9px,0.92vw,13.5px)/1.62 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     color:rgba(232,238,248,0.95);white-space:pre-wrap;word-break:break-word;
     text-shadow:0 0 6px rgba(198,220,255,.5),0 0 18px rgba(150,190,255,.22);
-    text-shadow:0 0 7px rgba(190,216,255,.55);
     opacity:0;transition:opacity .9s ease}
   #codeBox::before{content:'';position:fixed;left:0;top:0;width:min(44vw,450px);height:100%;
     z-index:-1;pointer-events:none;
@@ -53,6 +53,12 @@
     #codeBox::before{width:74vw}
     .stage{bottom:calc(5.5% + env(safe-area-inset-bottom))}
   }
+
+  #orbitHint{position:fixed;right:4vw;top:8vh;z-index:4;pointer-events:none;
+    font:500 9px/1.6 ui-monospace,Menlo,monospace;letter-spacing:.32em;text-transform:uppercase;
+    color:rgba(190,220,255,0);transition:color 1.2s ease}
+  #orbitHint.show{color:rgba(190,220,255,.34)}
+  #orbitHint.gone{color:rgba(190,220,255,0)!important}
 
   .code-btn{position:fixed;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:6;
     display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;cursor:pointer;
@@ -82,11 +88,12 @@
 <body>
 <canvas id="scene"></canvas>
 <div class="vignette"></div>
+<div id="orbitHint">drag to orbit</div>
 <pre id="codeBox"></pre>
 
 <div class="stage">
   <h1 class="title">Merry Christmas <span class="to">to</span> <span class="name">Eileen</span></h1>
-  <p class="replay">点击画面重播</p>
+  <p class="replay">点击画面放烟花</p>
 </div>
 
 <script type="text/plain" id="codeSrc">
@@ -276,6 +283,8 @@ function mist(ctx, progress, rot) {
         feet: baseY + baseR * 0.05 + d.dy * (H - baseY) * 0.42,
         w: w, h: h, t: d.t,
         rot: d.rot || 0,
+        ang: Math.acos(Math.max(-1, Math.min(1, d.dx / 0.66))),   // 环绕角度（初始 x 与原布局一致）
+        rad: baseR * 0.66,                                        // 环绕半径
         sp: makeGift(d.c, d.r, w, h, d.sk)
       };
     }).sort(function (a, b) { return a.feet - b.feet; });
@@ -600,23 +609,38 @@ function mist(ctx, progress, rot) {
     ctx.fillRect(S.cx - tw / 2, topY, tw, S.baseY - topY + S.treeH * 0.01);
   }
 
-  function drawGifts(time) {
+  function drawGifts(time, yaw, layer) {
+    const list = [];
     for (let i = 0; i < S.gifts.length; i++) {
       const g = S.gifts[i];
       const u = clamp01((time - g.t) / 0.55);
       if (u <= 0) continue;
-      const pop = 0.2 + 0.8 * easeOutBack(u);
-      const al = Math.min(1, u * 1.8);
-      const sw = g.sp.width * pop, sh2 = g.sp.height * pop;
+      const a = g.ang + yaw;
+      const sn = Math.sin(a);
+      if (layer === 'back' ? sn >= 0 : sn < 0) continue;   // 后半圈画在树后面
+      list.push({
+        g: g, u: u,
+        x: S.cx + Math.cos(a) * g.rad,
+        y: g.feet + sn * g.rad * 0.20,
+        dep: (sn + 1) * 0.5
+      });
+    }
+    list.sort(function (p, q) { return p.y - q.y; });   // 远的先画
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i], g = it.g;
+      const pop = 0.2 + 0.8 * easeOutBack(it.u);
+      const al = Math.min(1, it.u * 1.8);
+      const sc = (0.9 + 0.14 * it.dep) * pop;            // 近大远小
+      const sw = g.sp.width * sc, sh2 = g.sp.height * sc;
       const padB = g.h * 0.22 * pop;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.20 * al;
-      ctx.drawImage(blob, g.x - g.w * 0.9, g.feet - g.h * 0.75, g.w * 1.8, g.h * 1.5);
+      ctx.globalAlpha = 0.20 * al * (0.6 + 0.5 * it.dep);
+      ctx.drawImage(blob, it.x - g.w * 0.9, it.y - g.h * 0.75, g.w * 1.8, g.h * 1.5);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = al;
       ctx.save();
-      ctx.translate(g.x, g.feet);
+      ctx.translate(it.x, it.y);
       ctx.rotate(g.rot);
       ctx.drawImage(g.sp, -sw / 2, padB - sh2, sw, sh2);
       ctx.restore();
@@ -936,6 +960,87 @@ function mist(ctx, progress, rot) {
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  // ===== 点击放烟花 =====
+  const sparks = [];
+  const flashes = [];
+  const burstPal = [
+    [[255,255,255], [228,240,255], [198,222,255]],   // 银白
+    [[255,238,196], [255,214,146], [255,246,224]],   // 金
+    [[190,238,255], [142,206,255], [228,246,255]],   // 冰蓝
+    [[255,198,212], [255,228,238], [255,246,250]],   // 玫粉
+    [[204,255,238], [154,246,222], [238,255,250]]    // 薄荷
+  ];
+  const whiteGlow = (function () {
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(226,240,255,0.55)');
+    g.addColorStop(0.6, 'rgba(180,215,255,0.16)');
+    g.addColorStop(1, 'rgba(150,195,255,0)');
+    x.fillStyle = g;
+    x.beginPath(); x.arc(48, 48, 48, 0, TAU); x.fill();
+    return c;
+  })();
+
+  function firework(x, y) {
+    const scale = W < 520 ? Math.min(W, H) * 1.35 : Math.min(W, H);
+    const n = W < 520 ? 66 : 96;
+    const pal = burstPal[(Math.random() * burstPal.length) | 0];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + rnd(-0.09, 0.09);
+      const k = Math.sqrt(Math.random());
+      const sp = scale * (0.09 + 0.34 * k) * (i % 7 === 0 ? 1.22 : 1);
+      sparks.push({
+        x: x, y: y, px: x, py: y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.94,
+        t: 0, life: rnd(0.85, 1.5) * (0.75 + 0.55 * k),
+        c: i % 7 === 0 ? [255, 255, 255] : pal[(Math.random() * pal.length) | 0],
+        w: rnd(1.0, 2.1)
+      });
+    }
+    flashes.push({ x: x, y: y, t: 0, life: 0.42, r: scale * 0.055 });
+    if (sparks.length > 1500) sparks.splice(0, sparks.length - 1500);
+    if (flashes.length > 6) flashes.splice(0, flashes.length - 6);
+  }
+
+  function drawFireworks(dt) {
+    if (!sparks.length && !flashes.length) return;
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const f = flashes[i];
+      f.t += dt;
+      if (f.t >= f.life) { flashes.splice(i, 1); continue; }
+      const k = 1 - f.t / f.life;
+      const rr = f.r * (1 + 2.4 * (1 - k));
+      ctx.globalAlpha = k * k * 0.95;
+      ctx.drawImage(whiteGlow, f.x - rr, f.y - rr, rr * 2, rr * 2);
+    }
+    ctx.globalAlpha = 1;
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.t += dt;
+      if (p.t >= p.life) { sparks.splice(i, 1); continue; }
+      const k = 1 - p.t / p.life;
+      p.px = p.x; p.py = p.y;
+      p.vy += 175 * dt;                       // 重力
+      const dr = Math.pow(0.26, dt);          // 空气阻力
+      p.vx *= dr; p.vy *= dr;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const a = Math.min(1, k * k * 1.7);
+      const col = p.c[0] + ',' + p.c[1] + ',' + p.c[2];
+      ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = 'rgba(' + col + ',' + (a * 0.16).toFixed(3) + ')';
+      ctx.lineWidth = p.w * 3.4;                       // 外层柔光
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(' + col + ',' + (a * 0.95).toFixed(3) + ')';
+      ctx.lineWidth = p.w;                             // 内核亮线
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   function drawSnow(dt, time) {
     ctx.globalCompositeOperation = 'lighter';
     for (const f of S.snow) {
@@ -956,6 +1061,44 @@ function mist(ctx, progress, rot) {
   let clock = 0;
   let frameNo = 0;
 
+  // ===== 拖拽环绕 =====
+  let yaw = 0, yawVel = 0, dragging = false, dragX = 0, dragT = 0, dragMoved = 0;
+  let curTime = 0, hintState = 0;                 // hintState: 0 隐藏 1 已提示 2 已淡出
+  const hintEl = document.getElementById('orbitHint');
+
+  function orbitHintTick(time) {
+    if (hintState === 0 && time > CLIMB_END + 0.5) { hintState = 1; hintEl.classList.add('show'); }
+    else if (hintState === 1 && time > CLIMB_END + 11) { hintState = 2; hintEl.classList.add('gone'); }
+  }
+  cvs.addEventListener('pointerdown', function (e) {
+    if (curTime < CLIMB_END - 0.5) return;        // 树没出现前不可拖
+    dragging = true; dragX = e.clientX; dragT = performance.now(); dragMoved = 0;
+    yawVel = 0;
+    try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
+    document.body.classList.add('dragging');
+  });
+  cvs.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    const now = performance.now();
+    const px = e.clientX - dragX;
+    dragX = e.clientX;
+    dragMoved += Math.abs(px);
+    const d = px * 0.0062;                         // 灵敏度
+    yaw -= d;
+    const dtm = Math.max(8, now - dragT) / 1000;
+    yawVel = Math.max(-7, Math.min(7, -d / dtm * 0.6));
+    dragT = now;
+    if (hintState === 1) { hintState = 2; hintEl.classList.add('gone'); }
+  });
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('dragging');
+  }
+  cvs.addEventListener('pointerup', endDrag);
+  cvs.addEventListener('pointercancel', endDrag);
+  cvs.addEventListener('pointerleave', endDrag);
+
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -965,7 +1108,15 @@ function mist(ctx, progress, rot) {
     const d = dpr;
 
     const D = clamp01((time - T.climb) / T.climbDur);         // 绕圈进度
-    const rot = Math.max(0, time - CLIMB_END) * 0.10;          // 完成后极慢自转
+    curTime = time;
+    if (!dragging) {                                           // 松手后惯性滑行
+      yaw += yawVel * dt;
+      yawVel *= Math.pow(0.045, dt);
+      if (Math.abs(yawVel) < 0.003) yawVel = 0;
+    }
+    const autoRot = Math.max(0, time - CLIMB_END) * 0.10;      // 完成后极慢自转
+    const rot = autoRot + yaw;                                 // + 手动环绕角度
+    orbitHintTick(time);
 
     drawSky(time);
     drawMountains();
@@ -996,6 +1147,7 @@ function mist(ctx, progress, rot) {
       ctx.setTransform(d, 0, 0, d, 0, 0);
     }
 
+    drawGifts(time, rot, 'back');
     drawFoliage(D);
     drawConeBody(D, 1);
     drawMist(D, rot, 1, 1);
@@ -1042,7 +1194,7 @@ function mist(ctx, progress, rot) {
 
     drawRipples(time, 1);
     drawSplash(time);
-    drawGifts(time);
+    drawGifts(time, rot, 'front');
 
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 20; i++) {
@@ -1054,6 +1206,7 @@ function mist(ctx, progress, rot) {
     ctx.globalCompositeOperation = 'source-over';
 
     drawSnow(dt, time);
+    drawFireworks(dt);
     typeCode(time);
     requestAnimationFrame(frame);
   }
@@ -1112,24 +1265,12 @@ function mist(ctx, progress, rot) {
 
   // ===== 交互 =====
   let readyTimer = null;
-  function replay() {
-    t0 = performance.now();
-    document.body.classList.remove('ready');
-    document.querySelectorAll('.title').forEach(function (el) {
-      el.style.animation = 'none';
-      void el.offsetWidth;
-      el.style.animation = '';
-    });
-    typedN = -1;
-    if (codeBox) { codeBox.textContent = ''; codeBox.className = ''; }
-    typedN = 0;
-    clearTimeout(readyTimer);
-    readyTimer = setTimeout(function () { document.body.classList.add('ready'); }, 10000);
-  }
-  document.addEventListener('click', function (e) {
-    replay();
-  });
   readyTimer = setTimeout(function () { document.body.classList.add('ready'); }, 10000);
+
+  document.addEventListener('click', function (e) {
+    if (dragMoved > 8) { dragMoved = 0; return; }   // 刚才是在拖树，不炸烟花
+    firework(e.clientX, e.clientY);
+  });
 
   let rt = null;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(resize, 120); });
