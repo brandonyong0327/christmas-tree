@@ -39,7 +39,8 @@
   #codeBox::before{content:'';position:fixed;left:0;top:0;width:min(44vw,450px);height:100%;
     z-index:-1;pointer-events:none;
     background:linear-gradient(90deg,rgba(2,6,12,.66),rgba(2,6,12,.34) 62%,rgba(2,6,12,0))}
-  #codeBox.show{opacity:1}
+  #codeBox.show{opacity:1;transition:opacity .9s ease}
+  #codeBox.fade{opacity:0;transition:opacity 2.8s ease}
   #codeBox.typing::after{content:'\258D';margin-left:1px;color:rgba(255,213,168,.95);
     animation:blink 1.05s steps(1) infinite}
   .caret{display:inline-block;width:.5em;height:1em;background:rgba(126,222,186,.75);
@@ -1457,13 +1458,13 @@ function mist(ctx, progress, rot) {
   const TYPE_CPS = CODE_TEXT.length / Math.max(1, TYPE_END - T.type);
 
   const codeBox = document.getElementById('codeBox');
-  let typedN = 0;
+  let typedN = 0, outAt = 0, outDone = false;
 
   function typeCode(time) {
     if (!codeBox) return;
     const u = time - T.type;
     if (u <= 0) {
-      if (typedN) { typedN = 0; codeBox.textContent = ''; codeBox.className = ''; }
+      if (typedN) { typedN = 0; outAt = 0; outDone = false; codeBox.textContent = ''; codeBox.className = ''; }
       return;
     }
     codeBox.classList.add('show');
@@ -1472,6 +1473,10 @@ function mist(ctx, progress, rot) {
       typedN = n;
       codeBox.textContent = CODE_TEXT.slice(0, n);
       codeBox.classList.toggle('typing', n < CODE_TEXT.length);
+    }
+    if (n >= CODE_TEXT.length) {                 // 打完后再停 3 秒，慢慢淡出
+      if (!outAt) outAt = time + 3;
+      if (!outDone && time >= outAt) { outDone = true; codeBox.classList.add('fade'); }
     }
   }
 
