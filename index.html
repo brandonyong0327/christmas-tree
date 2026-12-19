@@ -32,13 +32,15 @@
   /* 左：逐字打印的代码 */
   #codeBox{position:fixed;left:3vw;top:9vh;width:min(31vw,410px);z-index:4;pointer-events:none;
     font:500 clamp(9px,0.92vw,13.5px)/1.62 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    color:rgba(126,226,190,.74);white-space:pre-wrap;word-break:break-word;
+    color:rgba(232,238,248,0.95);white-space:pre-wrap;word-break:break-word;
+    text-shadow:0 0 6px rgba(198,220,255,.5),0 0 18px rgba(150,190,255,.22);
+    text-shadow:0 0 7px rgba(190,216,255,.55);
     opacity:0;transition:opacity .9s ease}
   #codeBox::before{content:'';position:fixed;left:0;top:0;width:min(44vw,450px);height:100%;
     z-index:-1;pointer-events:none;
     background:linear-gradient(90deg,rgba(2,6,12,.66),rgba(2,6,12,.34) 62%,rgba(2,6,12,0))}
   #codeBox.show{opacity:1}
-  #codeBox.typing::after{content:'\258D';margin-left:1px;color:rgba(150,240,200,.9);
+  #codeBox.typing::after{content:'\258D';margin-left:1px;color:rgba(255,213,168,.95);
     animation:blink 1.05s steps(1) infinite}
   .caret{display:inline-block;width:.5em;height:1em;background:rgba(126,222,186,.75);
     vertical-align:-.14em;margin-left:1px;animation:blink 1.05s steps(1) infinite}
@@ -85,20 +87,6 @@
 <div class="stage">
   <h1 class="title">Merry Christmas <span class="to">to</span> <span class="name">Eileen</span></h1>
   <p class="replay">点击画面重播</p>
-</div>
-
-<button class="code-btn" id="openCode">‹/› 查看代码</button>
-
-<div class="sheet" id="sheet">
-  <div class="sheet-box">
-    <div class="sheet-head">
-      <h2>圣诞树核心代码</h2>
-      <button id="copyBtn">复制</button>
-      <button id="closeBtn">关闭</button>
-    </div>
-    <pre id="codeText"></pre>
-    <p class="tip">整页只用一张 Canvas + 原生 JS 逐帧绘制，无任何库</p>
-  </div>
 </div>
 
 <script type="text/plain" id="codeSrc">
@@ -1123,25 +1111,6 @@ function mist(ctx, progress, rot) {
   }
 
   // ===== 交互 =====
-  const sheet = document.getElementById('sheet');
-  const codeText = document.getElementById('codeText');
-  const srcEl = document.getElementById('codeSrc');
-  if (srcEl) codeText.textContent = srcEl.textContent.trim();
-
-  document.getElementById('openCode').addEventListener('click', function () { sheet.classList.add('on'); });
-  document.getElementById('closeBtn').addEventListener('click', function () { sheet.classList.remove('on'); });
-  sheet.addEventListener('click', function (e) { if (e.target === sheet) sheet.classList.remove('on'); });
-  document.getElementById('copyBtn').addEventListener('click', async function (e) {
-    const btn = e.currentTarget;
-    try { await navigator.clipboard.writeText(codeText.textContent); }
-    catch (err) {
-      const r = document.createRange(); r.selectNodeContents(codeText);
-      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-    }
-    btn.textContent = '已复制';
-    setTimeout(function () { btn.textContent = '复制'; }, 1400);
-  });
-
   let readyTimer = null;
   function replay() {
     t0 = performance.now();
@@ -1158,7 +1127,6 @@ function mist(ctx, progress, rot) {
     readyTimer = setTimeout(function () { document.body.classList.add('ready'); }, 10000);
   }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('.code-btn, .sheet')) return;
     replay();
   });
   readyTimer = setTimeout(function () { document.body.classList.add('ready'); }, 10000);
