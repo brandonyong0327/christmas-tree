@@ -1026,8 +1026,11 @@ function mist(ctx, progress, rot) {
   }
 
   // type: 0 菊花球 / 1 双色双层 / 2 金柳 / 3 光环
+  const SPEED = 0.60;                              // 爆炸展开速度（越小越慢）
+  const LIFE = 1.55;                               // 寿命倍数（越大停留越久）
+
   function firework(x, y, type) {
-    const scale = W < 520 ? Math.min(W, H) * 1.3 : Math.min(W, H);
+    const scale = (W < 520 ? Math.min(W, H) * 1.3 : Math.min(W, H)) * 1.06;
     const pal = pickPal();
     const pal2 = Math.random() < 0.42 ? pickPal() : pal;
     const col = function (P) { return Math.random() < 0.76 ? P[1] : P[(Math.random() * 3) | 0]; };
@@ -1037,7 +1040,7 @@ function mist(ctx, progress, rot) {
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU + rnd(-0.05, 0.05);
         const k = Math.sqrt(Math.random());
-        const sp = scale * (0.055 + 0.13 * k);
+        const sp = scale * SPEED * (0.055 + 0.13 * k);
         addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.85,
           rnd(2.3, 3.4), i % 6 === 0 ? [255, 250, 236] : col(pal), rnd(1.4, 2.4), 3.2);
       }
@@ -1053,24 +1056,25 @@ function mist(ctx, progress, rot) {
       const n1 = W < 520 ? 52 : 74, n2 = W < 520 ? 78 : 112;
       for (let i = 0; i < n1; i++) {
         const a = (i / n1) * TAU + rnd(-0.08, 0.08), k = Math.sqrt(Math.random());
-        const sp = scale * (0.055 + 0.10 * k);
-        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94, rnd(0.95, 1.5), col(pal), rnd(1.2, 2.0), 1.1);
+        const sp = scale * SPEED * (0.055 + 0.10 * k);
+        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94, rnd(0.95, 1.5) * LIFE, col(pal), rnd(1.2, 2.0), 1.1);
       }
       for (let i = 0; i < n2; i++) {
         const a = (i / n2) * TAU + rnd(-0.06, 0.06), k = Math.sqrt(Math.random());
-        const sp = scale * (0.18 + 0.19 * k);
+        const sp = scale * SPEED * (0.18 + 0.19 * k);
         addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94,
-          rnd(1.2, 1.9) * (0.8 + 0.4 * k), col(pal2), rnd(1.2, 2.3), 1.0);
+          rnd(1.2, 1.9) * LIFE * (0.8 + 0.4 * k), col(pal2), rnd(1.2, 2.3), 1.0);
       }
-    } else {                                           // 菊花球
-      const n = W < 520 ? 142 : 200;
+    } else {                                           // 菊花球：均匀铺满，中心密外圈疏
+      const n = W < 520 ? 130 : 190;
       for (let i = 0; i < n; i++) {
-        const a = Math.random() * TAU;
-        const inner = Math.random() < 0.42;
-        const k = Math.sqrt(Math.random());
-        const sp = scale * (inner ? (0.07 + 0.15 * k) : (0.26 + 0.23 * k));
+        const a = (i / n) * TAU + rnd(-0.02, 0.02);
+        const r = Math.pow(Math.random(), 0.72);
+        const sp = scale * SPEED * (0.04 + 0.34 * r);
         addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94,
-          rnd(1.35, 2.4) * (0.8 + 0.45 * k), i % 7 === 0 ? [255, 255, 255] : col(pal), rnd(1.5, 2.9), 1.0);
+          rnd(1.35, 2.3) * LIFE * (0.85 + 0.35 * r),
+          i % 9 === 0 ? [255, 255, 255] : (r < 0.46 ? col(pal) : col(pal2)),
+          rnd(1.5, 2.9), 1.0);
       }
     }
 
@@ -1116,10 +1120,10 @@ function mist(ctx, progress, rot) {
     fwTimer -= dt;
     if (fwTimer > 0) return;
     const ramp = clamp01((time - T.ornStart) / 16);
-    fwTimer = 1.0 - 0.62 * ramp + rnd(0, 0.42);
-    if (rockets.length >= 6) return;
+    fwTimer = 1.4 - 0.7 * ramp + rnd(0, 0.5);
+    if (rockets.length >= 5) return;
     const type = Math.random() < 0.32 ? 2 : Math.random() < 0.45 ? 1 : 0;   // 金柳 / 双层 / 菊花球
-    const shower = Math.random() < 0.12;            // 偶尔齐射
+    const shower = Math.random() < 0.09;            // 偶尔齐射
     const cnt = shower ? 3 : 1;
     for (let q = 0; q < cnt; q++) {
       const left = Math.random() < 0.5;
@@ -1189,7 +1193,7 @@ function mist(ctx, progress, rot) {
       if (h.t >= h.life) { halos.splice(i, 1); continue; }
       const k = 1 - h.t / h.life;
       const rr = h.r * (1.0 + 0.5 * (1 - k));
-      ctx.globalAlpha = 0.30 * k * k;
+      ctx.globalAlpha = 0.17 * k * k;
       ctx.drawImage(whiteGlow, h.x - rr, h.y - rr, rr * 2, rr * 2);
     }
     ctx.globalAlpha = 1;
@@ -1217,7 +1221,7 @@ function mist(ctx, progress, rot) {
       const dr = Math.pow(0.16, dt);
       p.vx *= dr; p.vy *= dr;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      const a = Math.min(1, Math.pow(k, 0.7) * 1.15);
+      const a = Math.min(1, Math.pow(k, 0.42) * 1.22);
       const col = p.c[0] + ',' + p.c[1] + ',' + p.c[2];
       ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y);
       ctx.strokeStyle = 'rgba(' + col + ',' + (a * 0.22).toFixed(3) + ')';
@@ -1227,7 +1231,7 @@ function mist(ctx, progress, rot) {
       ctx.lineWidth = p.w;
       ctx.stroke();
       ctx.fillStyle = 'rgba(' + col + ',' + a.toFixed(3) + ')';
-      ctx.fillRect(p.x - p.w * 0.75, p.y - p.w * 0.75, p.w * 1.5, p.w * 1.5);
+      ctx.fillRect(p.x - p.w, p.y - p.w, p.w * 2, p.w * 2);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
