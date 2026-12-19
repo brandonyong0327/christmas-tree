@@ -54,7 +54,7 @@
     .stage{bottom:calc(5.5% + env(safe-area-inset-bottom))}
   }
 
-  #orbitHint{position:fixed;right:4vw;top:8vh;z-index:4;pointer-events:none;
+  #orbitHint{position:fixed;right:4vw;bottom:16vh;text-align:right;z-index:4;pointer-events:none;
     font:400 11px/1.6 "Noto Sans SC","PingFang SC",sans-serif;letter-spacing:.24em;
     color:rgba(190,220,255,0);transition:color 1.2s ease}
   #orbitHint.show{color:rgba(190,220,255,.34)}
@@ -93,7 +93,6 @@
 
 <div class="stage">
   <h1 class="title">Merry Christmas <span class="to">to</span> <span class="name">Eileen</span></h1>
-  <p class="replay">点击画面放烟花</p>
 </div>
 
 <script type="text/plain" id="codeSrc">
@@ -299,9 +298,16 @@ function mist(ctx, progress, rot) {
 
     // ---- 飘雪 ----
     const snow = [];
-    const kn = W < 520 ? 80 : 120;
+    const kn = W < 520 ? 120 : 175;
     for (let i = 0; i < kn; i++) {
-      snow.push({ x: Math.random() * W, y: Math.random() * H, r: rnd(0.6, 2.0), vy: rnd(6, 28), vx: rnd(-7, 7), ph: Math.random() * TAU, a: rnd(0.2, 0.75) });
+      const deep = Math.random();                       // 越大越近、越快越亮
+      snow.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 0.6 + deep * deep * 2.6,
+        vy: 9 + deep * 34, vx: rnd(-9, 9),
+        ph: Math.random() * TAU,
+        a: 0.22 + 0.68 * deep
+      });
     }
     S.snow = snow;
 
@@ -672,6 +678,26 @@ function mist(ctx, progress, rot) {
     ctx.restore();
   }
 
+  function drawMoon() {
+    const mx = W * (W > W * 1.05 ? 0.80 : 0.80), my = H * (H > W ? 0.135 : 0.155);
+    const mr = Math.min(W, H) * 0.032;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.30;
+    ctx.drawImage(whiteGlow, mx - mr * 5.2, my - mr * 5.2, mr * 10.4, mr * 10.4);
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(whiteGlow, mx - mr * 2.2, my - mr * 2.2, mr * 4.4, mr * 4.4);
+    ctx.globalAlpha = 1;
+    const g = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+    g.addColorStop(0, 'rgba(255,255,255,0.92)');
+    g.addColorStop(0.38, 'rgba(246,250,255,0.55)');
+    g.addColorStop(0.7, 'rgba(220,236,255,0.16)');
+    g.addColorStop(1, 'rgba(200,225,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
   function drawMountains() {
     for (let n = 0; n < S.ranges.length; n++) {
       const R = S.ranges[n], pts = R.pts;
@@ -960,9 +986,8 @@ function mist(ctx, progress, rot) {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  // ===== 点击放烟花 =====
-  const sparks = [];
-  const flashes = [];
+  // ===== 自动烟花 =====
+  const sparks = [], flashes = [], rockets = [], pending = [], halos = [];
   const burstPal = [
     [[255,255,255], [228,240,255], [198,222,255]],   // 银白
     [[255,238,196], [255,214,146], [255,246,224]],   // 金
@@ -991,69 +1016,154 @@ function mist(ctx, progress, rot) {
     return c;
   })();
 
-  const rockets = [];
-  function launch(x, y) {
+  function pickPal() {
+    if (Math.random() < 0.58) return Math.random() < 0.62 ? burstPal[0] : burstPal[1];   // 银白 / 金 为主
+    return burstPal[2 + ((Math.random() * (burstPal.length - 2)) | 0)];
+  }
+
+  function addSpark(x, y, vx, vy, life, c, w, g) {
+    sparks.push({ x: x, y: y, px: x, py: y, vx: vx, vy: vy, t: 0, life: life, c: c, w: w, g: g || 1 });
+  }
+
+  // type: 0 菊花球 / 1 双色双层 / 2 金柳 / 3 光环
+  function firework(x, y, type) {
+    const scale = W < 520 ? Math.min(W, H) * 1.3 : Math.min(W, H);
+    const pal = pickPal();
+    const pal2 = Math.random() < 0.42 ? pickPal() : pal;
+    const col = function (P) { return Math.random() < 0.76 ? P[1] : P[(Math.random() * 3) | 0]; };
+
+    if (type === 2) {                                  // 金柳：慢慢垂下来
+      const n = W < 520 ? 70 : 104;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + rnd(-0.05, 0.05);
+        const k = Math.sqrt(Math.random());
+        const sp = scale * (0.055 + 0.13 * k);
+        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.85,
+          rnd(2.3, 3.4), i % 6 === 0 ? [255, 250, 236] : col(pal), rnd(1.4, 2.4), 3.2);
+      }
+    } else if (type === 3) {                           // 光环
+      const n = W < 520 ? 58 : 84;
+      const sp = scale * 0.235;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        addSpark(x, y, Math.cos(a) * sp * rnd(0.96, 1.04), Math.sin(a) * sp * 0.92 * rnd(0.96, 1.04),
+          rnd(1.15, 1.7), i % 5 === 0 ? [255, 255, 255] : col(pal), rnd(1.3, 2.2), 0.75);
+      }
+    } else if (type === 1) {                           // 双层双色
+      const n1 = W < 520 ? 52 : 74, n2 = W < 520 ? 78 : 112;
+      for (let i = 0; i < n1; i++) {
+        const a = (i / n1) * TAU + rnd(-0.08, 0.08), k = Math.sqrt(Math.random());
+        const sp = scale * (0.055 + 0.10 * k);
+        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94, rnd(0.95, 1.5), col(pal), rnd(1.2, 2.0), 1.1);
+      }
+      for (let i = 0; i < n2; i++) {
+        const a = (i / n2) * TAU + rnd(-0.06, 0.06), k = Math.sqrt(Math.random());
+        const sp = scale * (0.18 + 0.19 * k);
+        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94,
+          rnd(1.2, 1.9) * (0.8 + 0.4 * k), col(pal2), rnd(1.2, 2.3), 1.0);
+      }
+    } else {                                           // 菊花球
+      const n = W < 520 ? 142 : 200;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * TAU;
+        const inner = Math.random() < 0.42;
+        const k = Math.sqrt(Math.random());
+        const sp = scale * (inner ? (0.07 + 0.15 * k) : (0.26 + 0.23 * k));
+        addSpark(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.94,
+          rnd(1.35, 2.4) * (0.8 + 0.45 * k), i % 7 === 0 ? [255, 255, 255] : col(pal), rnd(1.5, 2.9), 1.0);
+      }
+    }
+
+    flashes.push({ x: x, y: y, t: 0, life: 0.44, r: scale * 0.062 });
+    if (Math.random() < 0.4) pending.push({ t: 0.42, x: x, y: y, n: 22 });   // 余爆
+    if (sparks.length > 2000) sparks.splice(0, sparks.length - 2000);
+    if (flashes.length > 8) flashes.splice(0, flashes.length - 8);
+  }
+
+  function launch(x, y, type) {
     const startY = H + 18;
-    const ty = Math.max(H * 0.10, Math.min(y, H * 0.72));
+    const ty = Math.max(H * 0.05, Math.min(y, H * 0.72));
     const dist = Math.max(90, startY - ty);
     const dur = Math.min(1.05, Math.max(0.5, 0.5 + (dist / H) * 0.55));
-    const G = 250;                                    // 与下面重力一致
+    const G = 250;
     rockets.push({
       x: x + rnd(-8, 8), y: startY, px: x, py: startY,
       ty: ty, vx: rnd(-14, 14), vy: -(dist + 0.5 * G * dur * dur) / dur,
-      t: 0, life: dur, emit: 0
+      t: 0, life: dur, emit: 0, type: type || 0
     });
-    if (rockets.length > 8) rockets.splice(0, rockets.length - 8);
+    if (rockets.length > 6) rockets.splice(0, rockets.length - 6);
   }
 
-  function firework(x, y) {
-    const scale = W < 520 ? Math.min(W, H) * 1.35 : Math.min(W, H);
-    const n = W < 520 ? 80 : 122;
-    const pal = burstPal[(Math.random() * burstPal.length) | 0];
-    const pal2 = Math.random() < 0.38 ? burstPal[(Math.random() * burstPal.length) | 0] : null;   // 双色花
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU + rnd(-0.09, 0.09);
-      const k = Math.sqrt(Math.random());
-      const sp = scale * (0.07 + 0.28 * k) * (i % 7 === 0 ? 1.25 : 1);
-      sparks.push({
-        x: x, y: y, px: x, py: y,
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.94,
-        t: 0, life: rnd(1.05, 1.85) * (0.78 + 0.5 * k),
-        c: i % 7 === 0 ? [255, 255, 255]
-          : (function (P) { return Math.random() < 0.78 ? P[1] : P[(Math.random() * 3) | 0]; })(pal2 && i % 2 ? pal2 : pal),
-        w: rnd(1.3, 2.5)
-      });
+  function rocketBurst(r) {
+    firework(r.x, r.y, r.type);
+    for (let i = 0; i < 10; i++) {
+      const a = rnd(0, TAU), sp = Math.min(W, H) * rnd(0.02, 0.09);
+      addSpark(r.x, r.y, Math.cos(a) * sp, Math.sin(a) * sp - 40, rnd(0.5, 1.1), [255, 250, 232], rnd(1.2, 2.4), 0.9);
     }
-    flashes.push({ x: x, y: y, t: 0, life: 0.42, r: scale * 0.055 });
-    if (sparks.length > 1500) sparks.splice(0, sparks.length - 1500);
-    if (flashes.length > 6) flashes.splice(0, flashes.length - 6);
+  }
+
+  // 树成形后自动放，越到后面越密
+  let fwTimer = 0.35, opened = false;
+  function autoFire(dt, time) {
+    if (time < T.ornStart - 0.15) return;
+    if (!opened) {                                 // 树成形瞬间先来两发
+      opened = true;
+      launch(W * 0.23, H * 0.19, 1);
+      launch(W * 0.77, H * 0.16, 0);
+      fwTimer = 0.9;
+      return;
+    }
+    fwTimer -= dt;
+    if (fwTimer > 0) return;
+    const ramp = clamp01((time - T.ornStart) / 16);
+    fwTimer = 1.0 - 0.62 * ramp + rnd(0, 0.42);
+    if (rockets.length >= 6) return;
+    const type = Math.random() < 0.32 ? 2 : Math.random() < 0.45 ? 1 : 0;   // 金柳 / 双层 / 菊花球
+    const shower = Math.random() < 0.12;            // 偶尔齐射
+    const cnt = shower ? 3 : 1;
+    for (let q = 0; q < cnt; q++) {
+      const left = Math.random() < 0.5;
+      let x = S.cx + (left ? -1 : 1) * W * rnd(0.22, 0.46);
+      x = Math.max(W * 0.05, Math.min(W * 0.95, x));
+      const y = H * rnd(0.08, 0.34);
+      launch(x, y, q === 1 ? 1 : (type || 0));
+    }
   }
 
   function drawFireworks(dt) {
-    if (!sparks.length && !flashes.length && !rockets.length) return;
+    if (!sparks.length && !flashes.length && !rockets.length && !pending.length && !halos.length) return;
     ctx.globalCompositeOperation = 'lighter';
 
-    // 升空：拖着火星往上冲，到高度后炸开
+    // 余爆
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const q = pending[i];
+      q.t -= dt;
+      if (q.t > 0) continue;
+      pending.splice(i, 1);
+      flashes.push({ x: q.x, y: q.y, t: 0, life: 0.26, r: Math.min(W, H) * 0.035 });
+      for (let j = 0; j < q.n; j++) {
+        const a = rnd(0, TAU), sp = Math.min(W, H) * rnd(0.02, 0.13);
+        addSpark(q.x, q.y, Math.cos(a) * sp, Math.sin(a) * sp, rnd(0.45, 1.0),
+          Math.random() < 0.5 ? [255, 255, 255] : [255, 236, 200], rnd(1.0, 2.0), 1.2);
+      }
+    }
+
+    // 升空
     for (let i = rockets.length - 1; i >= 0; i--) {
       const r = rockets[i];
       r.t += dt;
       r.px = r.x; r.py = r.y;
-      r.vy += 250 * dt;                       // 上升渐慢
+      r.vy += 250 * dt;
       r.x += r.vx * dt;
       r.y += r.vy * dt;
 
-      // 尾迹火星
       r.emit += dt;
       while (r.emit > 0.016) {
         r.emit -= 0.016;
-        sparks.push({
-          x: r.x + rnd(-1.5, 1.5), y: r.y + rnd(0, 6), px: r.x, py: r.y,
-          vx: rnd(-14, 14), vy: rnd(18, 52),
-          t: 0, life: rnd(0.24, 0.5), c: [255, 224, 176], w: rnd(0.7, 1.5)
-        });
+        addSpark(r.x + rnd(-1.5, 1.5), r.y + rnd(0, 6), rnd(-14, 14), rnd(18, 52),
+          rnd(0.24, 0.5), [255, 224, 176], rnd(0.7, 1.5), 1);
       }
 
-      // 弹体：亮头 + 拉长的流光
       const hk = 1 - r.t / r.life;
       ctx.globalAlpha = 0.9 * Math.max(0.15, hk);
       const gs = Math.min(W, H) * 0.035;
@@ -1071,54 +1181,70 @@ function mist(ctx, progress, rot) {
         rockets.splice(i, 1);
       }
     }
+
+    // 光团（缓慢淡出）
+    for (let i = halos.length - 1; i >= 0; i--) {
+      const h = halos[i];
+      h.t += dt;
+      if (h.t >= h.life) { halos.splice(i, 1); continue; }
+      const k = 1 - h.t / h.life;
+      const rr = h.r * (1.0 + 0.5 * (1 - k));
+      ctx.globalAlpha = 0.30 * k * k;
+      ctx.drawImage(whiteGlow, h.x - rr, h.y - rr, rr * 2, rr * 2);
+    }
+    ctx.globalAlpha = 1;
+
+    // 爆炸闪光
     for (let i = flashes.length - 1; i >= 0; i--) {
       const f = flashes[i];
       f.t += dt;
       if (f.t >= f.life) { flashes.splice(i, 1); continue; }
       const k = 1 - f.t / f.life;
-      const rr = f.r * (1 + 2.4 * (1 - k));
-      ctx.globalAlpha = k * k * 0.95;
+      const rr = f.r * (1 + 2.1 * (1 - k));
+      ctx.globalAlpha = k * k * 0.62;
       ctx.drawImage(whiteGlow, f.x - rr, f.y - rr, rr * 2, rr * 2);
     }
     ctx.globalAlpha = 1;
+
+    // 火星
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i];
       p.t += dt;
       if (p.t >= p.life) { sparks.splice(i, 1); continue; }
       const k = 1 - p.t / p.life;
       p.px = p.x; p.py = p.y;
-      p.vy += 105 * dt;                       // 重力
-      const dr = Math.pow(0.16, dt);          // 空气阻力
+      p.vy += 105 * p.g * dt;
+      const dr = Math.pow(0.16, dt);
       p.vx *= dr; p.vy *= dr;
       p.x += p.vx * dt; p.y += p.vy * dt;
       const a = Math.min(1, Math.pow(k, 0.7) * 1.15);
       const col = p.c[0] + ',' + p.c[1] + ',' + p.c[2];
       ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y);
-      ctx.strokeStyle = 'rgba(' + col + ',' + (a * 0.16).toFixed(3) + ')';
-      ctx.lineWidth = p.w * 3.4;                       // 外层柔光
+      ctx.strokeStyle = 'rgba(' + col + ',' + (a * 0.22).toFixed(3) + ')';
+      ctx.lineWidth = p.w * 3.4;
       ctx.stroke();
       ctx.strokeStyle = 'rgba(' + col + ',' + a.toFixed(3) + ')';
-      ctx.lineWidth = p.w;                             // 内核亮线
+      ctx.lineWidth = p.w;
       ctx.stroke();
       ctx.fillStyle = 'rgba(' + col + ',' + a.toFixed(3) + ')';
-      ctx.fillRect(p.x - p.w * 0.6, p.y - p.w * 0.6, p.w * 1.2, p.w * 1.2);   // 火花头
+      ctx.fillRect(p.x - p.w * 0.75, p.y - p.w * 0.75, p.w * 1.5, p.w * 1.5);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  function rocketBurst(r) {
-    firework(r.x, r.y);
-    const cs = Math.min(W, H) * 0.02;
-    flashes.push({ x: r.x, y: r.y, t: 0, life: 0.3, r: cs });
-    for (let i = 0; i < 10; i++) {
-      const a = rnd(0, TAU), sp = Math.min(W, H) * rnd(0.02, 0.09);
-      sparks.push({
-        x: r.x, y: r.y, px: r.x, py: r.y,
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40,
-        t: 0, life: rnd(0.5, 1.1), c: [255, 250, 232], w: rnd(1.2, 2.4)
-      });
-    }
-  }
+  const snowSprite = (function () {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.30, 'rgba(236,246,255,0.85)');
+    g.addColorStop(0.62, 'rgba(206,228,255,0.22)');
+    g.addColorStop(1, 'rgba(190,216,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    return c;
+  })();
 
   function drawSnow(dt, time) {
     ctx.globalCompositeOperation = 'lighter';
@@ -1128,9 +1254,10 @@ function mist(ctx, progress, rot) {
       if (f.y > H + 4) { f.y = -6; f.x = Math.random() * W; }
       if (f.x < -6) f.x = W + 6;
       if (f.x > W + 6) f.x = -6;
-      const a = f.a * (0.55 + 0.45 * Math.sin(time * 3 + f.ph));
-      ctx.fillStyle = 'rgba(228,243,255,' + (a * 0.7).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+      const a = f.a * (0.68 + 0.32 * Math.sin(time * 3 + f.ph));
+      const sz = f.r * 5.2;
+      ctx.globalAlpha = a;
+      ctx.drawImage(snowSprite, f.x - sz / 2, f.y - sz / 2, sz, sz);
     }
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -1198,6 +1325,7 @@ function mist(ctx, progress, rot) {
     orbitHintTick(time);
 
     drawSky(time);
+    drawMoon();
     drawMountains();
     drawLake();
 
@@ -1285,6 +1413,7 @@ function mist(ctx, progress, rot) {
     ctx.globalCompositeOperation = 'source-over';
 
     drawSnow(dt, time);
+    autoFire(dt, time);
     drawFireworks(dt);
     typeCode(time);
     requestAnimationFrame(frame);
@@ -1345,11 +1474,6 @@ function mist(ctx, progress, rot) {
   // ===== 交互 =====
   let readyTimer = null;
   readyTimer = setTimeout(function () { document.body.classList.add('ready'); }, 10000);
-
-  document.addEventListener('click', function (e) {
-    if (dragMoved > 8) { dragMoved = 0; return; }   // 刚才是在拖树，不炸烟花
-    launch(e.clientX, e.clientY);
-  });
 
   let rt = null;
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(resize, 120); });
